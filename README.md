@@ -72,7 +72,8 @@ not to repeat previous errors!"* and forces a tool call on every step
 (`tool_choice='required'`). That interaction, not any code we planted, produces the
 failures — and it's flaky (~1/2 runs), which is exactly what the `pass^k` repeats machinery
 is for. Reproduce: `manifold repro 7 examples/wild_agents.py --agent wild.smolagents`
-(live key needed; run it a couple of times — flakiness is the point).
+(live key needed; run it a couple of times — flakiness is the point). Reported upstream as
+[huggingface/smolagents#3338](https://github.com/huggingface/smolagents/issues/3338).
 
 *Is the comparison fair?* Each adapter keeps its framework's own error-handling / retry /
 step defaults, surfaces `ToolError` through that framework's intended seam, and runs the
