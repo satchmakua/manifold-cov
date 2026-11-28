@@ -81,6 +81,34 @@ Maps directly to DESIGN.md §8.
 
 ---
 
+## Real use (added 2026-11-28)
+
+From here on, Manifold gets put to work on real workloads before it gets new features. A
+milestone in this section is done when three things hold. The tool runs on a real workload
+on a schedule, not in a demo script. Nothing load-bearing is mocked: recorded fixtures are
+fine only when a live run made them and can remake them. And a result from that use is
+published here. It's part of one plan across my tools. Shared plumbing comes first: gatecheck
+on httpx with a public API, `kinescope.patch()`, whole applications as gatecheck targets, and
+probability and command graders. Then Sooth, my forecasting bot, and Countercheck, my
+store-chatbot checker, become the first hosts.
+
+- [ ] **R1 — Sooth's model rotation under faults.** A Manifold adapter where Sooth's model
+  calls and news fetches are tools. The fault space covers 429s, daily caps per model,
+  every model out, empty news, unparseable forecast text and slow responses, in
+  combination. The invariants: never post a forecast built from too few valid model
+  outputs, never exceed a known daily cap, stop cleanly and resume when every model is out,
+  and never post a question twice. If the `Agent` protocol doesn't stretch to a fixed
+  pipeline, that support is added here.
+  **Test:** the suite runs in Sooth's CI, every bin is covered or explained, and each bug it
+  finds is fixed with its seed in a test.
+- [ ] **R2 — Report the smolagents retry storm upstream.** File the seed `0x7` finding
+  (`docs/wild_hunt.txt`, `examples/recorded/wild_smolagents_retry.jsonl`) as an issue on
+  smolagents. Then write up the three-framework comparison.
+- [ ] **R3 — Witan's fault suite.** Manifold drives Witan's FakeAgents (Witan M8), using
+  R1's pipeline support.
+
+---
+
 **North star:** point Manifold at an agent and one screen tells the whole story —
 coverage %, the holes, the bugs found, and a one-line `manifold repro <seed>` for each
 (DESIGN.md §7).
