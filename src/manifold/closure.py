@@ -41,6 +41,14 @@ from manifold.trace import Trace
 
 @dataclass
 class SweepResult:
+    """What a sweep measured.
+
+    Attributes:
+        db: The coverage reached, merged over every run.
+        failures: The invariant violations, deduplicated by (invariant, seed).
+        results_by_seed: Each seed's pass flags, one per repeat.
+        trajectory: The overall coverage % after each scenario.
+    """
     db: CoverageDB
     failures: list[Violation]  # deduplicated by (invariant, seed)
     results_by_seed: dict[int, list[bool]]  # seed -> per-repeat pass flag
@@ -48,13 +56,23 @@ class SweepResult:
 
     @property
     def n_scenarios(self) -> int:
+        """How many scenarios (seeds) the sweep ran."""
         return len(self.results_by_seed)
 
     def fully_passing(self) -> int:
+        """Count the seeds that passed on every repeat.
+
+        Returns:
+            The count.
+        """
         return sum(1 for flags in self.results_by_seed.values() if all(flags))
 
     def flaky_seeds(self) -> list[int]:
-        """Seeds that pass on some repeats and fail on others."""
+        """Seeds that pass on some repeats and fail on others.
+
+        Returns:
+            The flaky seeds.
+        """
         return sorted(
             s for s, flags in self.results_by_seed.items() if any(flags) and not all(flags)
         )
@@ -62,7 +80,14 @@ class SweepResult:
 
 @dataclass
 class _SeenFeatures:
-    """Counts of the input features the generator controls, for diversity scoring."""
+    """Counts of the input features the generator controls, for diversity scoring.
+
+    Attributes:
+        fault_kind: How often each fault kind was injected.
+        persistent: How often faults were persistent or one-off.
+        budget: How often each step budget was drawn.
+        task: How often each task was drawn.
+    """
 
     fault_kind: Counter[str] = field(default_factory=Counter)
     persistent: Counter[bool] = field(default_factory=Counter)
@@ -101,9 +126,23 @@ def _select_seed(
     db: CoverageDB,
     candidates: int,
 ) -> int:
-    """Pick the candidate seed whose scenario fills the most currently-unhit *reachable*
-    bins — across every coverpoint with a projection, not just `fault_seen` (H1) — breaking
-    ties by input novelty. `sample` stays pure, so the chosen seed still reproduces exactly."""
+    """Pick the candidate seed that fills the most unhit *reachable* bins.
+
+    That is across every coverpoint with a projection, not just `fault_seen` (H1),
+    breaking ties by input novelty. `sample` stays pure, so the chosen seed still
+    reproduces exactly.
+
+    Args:
+        build: Builds a scenario from a seed.
+        meta: The random source candidate seeds are drawn from.
+        seen: The input features drawn so far.
+        model: The coverage model, with its projections.
+        db: The coverage reached so far.
+        candidates: How many candidate seeds to score.
+
+    Returns:
+        The chosen seed.
+    """
     holes = set(db.holes())
     best_seed, best_score = 0, -1.0
     for _ in range(candidates):
@@ -129,6 +168,27 @@ def sweep(
     candidates: int = 8,
     parallel: int = 1,
 ) -> SweepResult:
+    """Run the agent over a run of seeds and measure coverage and failures.
+
+    Coverage-directed sweeps pick each seed from `candidates` by the bins it can reach;
+    random ones take seeds in order from `base_seed`. Results are the same at any
+    `parallel`: runs are folded in submission order.
+
+    Args:
+        agent: The agent under test.
+        build_scenario: Builds a scenario from a seed.
+        model: The coverage model.
+        invariants: The checks each trace must pass.
+        scenarios: How many seeds to run.
+        base_seed: The first seed, and the seed of the candidate draw.
+        repeats: Runs per seed; more than one surfaces flakiness.
+        coverage_directed: Whether to pick seeds that fill coverage holes.
+        candidates: Candidate seeds scored per pick, when coverage-directed.
+        parallel: Concurrent agent runs.
+
+    Returns:
+        The coverage, failures and per-seed results.
+    """
     db = CoverageDB()
     failures: dict[tuple[str, int], Violation] = {}
     results: dict[int, list[bool]] = {}
@@ -137,8 +197,15 @@ def sweep(
     meta = random.Random(base_seed)
 
     def absorb(seed: int, traces: list[Trace]) -> None:
-        """Fold one scenario's repeat-traces into the accumulators — always called in
-        submission order, so parallel and sequential sweeps produce identical results."""
+        """Fold one scenario's repeat-traces into the accumulators.
+
+        Always called in submission order, so parallel and sequential sweeps produce
+        identical results.
+
+        Args:
+            seed: The scenario's seed.
+            traces: Its traces, one per repeat.
+        """
         nonlocal db
         for trace in traces:
             db = db.merge(evaluate(trace, model))

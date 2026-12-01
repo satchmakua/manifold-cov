@@ -230,7 +230,7 @@ manifold run examples/wild_agents.py --agent wild.smolagents --scenarios 15 --re
 | `manifold shrink <seed> <file> [--spec S] [--agent NAME] [--repeats K]` | Delta-debug a failing seed's scenario to a minimal still-failing reproducer (before/after + JSON). |
 | `manifold cover <spec_file>` | List the declared coverage model (coverpoints, FSM edges, crosses). |
 | `make demo` | Produce all the artifacts (heatmap + coverage curve + shrink + Claude bug) after `make check`. |
-| `ruff check . && mypy && pytest` | Lint, typecheck (strict), and run the test suite (`make check`). |
+| `ruff check . && pydoclint src examples && mypy && pytest` | Lint, check docstrings against signatures, typecheck (strict), and run the test suite (`make check`). |
 
 A target module exposes `AGENTS: dict[str, Agent]` and `make_scenario(seed) -> Scenario`;
 a spec module exposes `MODEL: CoverageModel` and `INVARIANTS`, see
@@ -294,7 +294,9 @@ a spec module exposes `MODEL: CoverageModel` and `INVARIANTS`, see
 
 ## Tech stack
 
-Python 3.11+ · pydantic v2 · typer · rich · pytest · ruff · mypy (strict). The HTML
+Python 3.11+ · pydantic v2 · typer · rich · pytest · ruff · pydoclint · mypy (strict).
+Every public function and class has a Google-style docstring checked against its
+signature, and the package ships `py.typed`. The HTML
 report uses the standard library only; the one optional extra is `anthropic` (the Claude
 example, M3). MIT-licensed and dependency-clean by design (no copyleft deps). Ports &
 adapters architecture.

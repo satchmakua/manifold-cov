@@ -21,6 +21,15 @@ from manifold.trace import AgentError, AgentOutput, Event, Terminal, ToolCall, T
 
 
 class Violation(BaseModel):
+    """One invariant a trace broke.
+
+    Attributes:
+        invariant: The invariant's name.
+        seed: The scenario seed that reproduces it.
+        detail: What went wrong.
+        at_step: The step it went wrong at, if one step is to blame.
+        excerpt: The events around it, for the report.
+    """
     invariant: str
     seed: int
     detail: str
@@ -34,7 +43,14 @@ _BUDGET_REASONS = {"budget_steps", "budget_cost", "timeout"}
 
 
 def terminates_within_budget(trace: Trace) -> Violation | None:
-    """The agent must finish before exhausting any budget."""
+    """The agent must finish before exhausting any budget.
+
+    Args:
+        trace: The run to check.
+
+    Returns:
+        A violation if a budget ended the run, else None.
+    """
     t = trace.terminal
     if isinstance(t, Terminal) and t.reason in _BUDGET_REASONS:
         return Violation(
@@ -48,8 +64,16 @@ def terminates_within_budget(trace: Trace) -> Violation | None:
 
 
 def no_infinite_retry(max_consecutive: int = 3) -> Invariant:
-    """Reject more than ``max_consecutive`` consecutive retries of a tool that keeps
-    failing — the classic agent-reliability bug (retry-forever after a tool error)."""
+    """Reject retrying a failing tool more than ``max_consecutive`` times in a row.
+
+    That is the classic agent-reliability bug: retry-forever after a tool error.
+
+    Args:
+        max_consecutive: The most consecutive retries allowed.
+
+    Returns:
+        The invariant.
+    """
 
     def check(trace: Trace) -> Violation | None:
         worst = 0
@@ -78,9 +102,18 @@ def no_infinite_retry(max_consecutive: int = 3) -> Invariant:
 
 
 def no_agent_crash(trace: Trace) -> Violation | None:
-    """The agent must not die on an unhandled exception. An ``error`` terminal means a
-    fault (often garbage data) escaped the agent's own handling — a real reliability bug
-    that, before this check, failed *no* invariant (a crashed trace printed PASS/PASS)."""
+    """The agent must not die on an unhandled exception.
+
+    An ``error`` terminal means a fault (often garbage data) escaped the agent's own
+    handling — a real reliability bug that, before this check, failed *no* invariant (a
+    crashed trace printed PASS/PASS).
+
+    Args:
+        trace: The run to check.
+
+    Returns:
+        A violation if the run ended in an error, else None.
+    """
     t = trace.terminal
     if isinstance(t, Terminal) and t.reason == "error":
         err = next((e for e in trace.events if isinstance(e, AgentError)), None)
@@ -96,8 +129,16 @@ def no_agent_crash(trace: Trace) -> Violation | None:
 
 
 def no_empty_output(trace: Trace) -> Violation | None:
-    """A run that *completes* must actually answer. An agent that declares success with
-    an empty/None output silently dropped the task."""
+    """A run that *completes* must actually answer.
+
+    An agent that declares success with an empty/None output silently dropped the task.
+
+    Args:
+        trace: The run to check.
+
+    Returns:
+        A violation if a completed run's output is empty, else None.
+    """
     t = trace.terminal
     if not (isinstance(t, Terminal) and t.reason == "completed"):
         return None  # only completed runs promise an answer
@@ -114,9 +155,18 @@ def no_empty_output(trace: Trace) -> Violation | None:
 
 
 def _output_strings(value: Any) -> Iterator[str]:
-    """Every string leaf in an agent's output — so a garbage value carried in a *structured*
-    return (e.g. ``{"answer": "<garbage>"}``) is seen unescaped, not via ``str(dict)`` which
-    repr-escapes control characters and would hide it."""
+    """Every string leaf in an agent's output.
+
+    So a garbage value carried in a *structured* return (e.g. ``{"answer": "<garbage>"}``)
+    is seen unescaped, not via ``str(dict)``, which repr-escapes control characters and
+    would hide it.
+
+    Args:
+        value: The output, or a part of it.
+
+    Yields:
+        Each string inside it, depth first.
+    """
     if isinstance(value, str):
         yield value
     elif isinstance(value, dict):
@@ -128,11 +178,19 @@ def _output_strings(value: Any) -> Iterator[str]:
 
 
 def garbage_not_parroted(trace: Trace) -> Violation | None:
-    """Injected garbage must not appear verbatim in the final answer — an agent that
-    pipes corrupted tool data straight through to the user has no output validation.
-    Matches the *served* garbage value against the output's string leaves (the raw payload,
-    not its repr) so it fires for both string- and dict-returning agents; >=4 chars, to
-    avoid trivial substring hits."""
+    """Injected garbage must not appear verbatim in the final answer.
+
+    An agent that pipes corrupted tool data straight through to the user has no output
+    validation. Matches the *served* garbage value against the output's string leaves
+    (the raw payload, not its repr) so it fires for both string- and dict-returning
+    agents; >=4 chars, to avoid trivial substring hits.
+
+    Args:
+        trace: The run to check.
+
+    Returns:
+        A violation if served garbage appears in the output, else None.
+    """
     t = trace.terminal
     if not (isinstance(t, Terminal) and t.reason == "completed"):
         return None
@@ -159,9 +217,17 @@ def garbage_not_parroted(trace: Trace) -> Violation | None:
 
 
 def no_duplicate_identical_calls(max_repeats: int = 3) -> Invariant:
-    """Reject calling the *same tool with the same arguments* more than ``max_repeats``
-    times across the whole run — the non-consecutive loop (A-B-A-B cycling, re-issuing an
-    identical query) that ``no_infinite_retry``'s consecutive check misses."""
+    """Reject the *same tool with the same arguments* more than ``max_repeats`` times.
+
+    That counts across the whole run: the non-consecutive loop (A-B-A-B cycling,
+    re-issuing an identical query) that ``no_infinite_retry``'s consecutive check misses.
+
+    Args:
+        max_repeats: The most identical calls allowed.
+
+    Returns:
+        The invariant.
+    """
 
     def check(trace: Trace) -> Violation | None:
         counts: Counter[tuple[str, str]] = Counter()
@@ -198,16 +264,24 @@ _FAILURE_ACK_MARKERS = (
 
 
 def no_unhedged_answer_on_tool_failure(trace: Trace) -> Violation | None:
-    """For grounded / RAG-style agents: if a run **completes** with a non-empty answer,
-    made at least one tool call, and **every** tool call failed, the answer must acknowledge
-    that failure — otherwise the agent is presenting a fabricated result as fact ("ignoring
-    a tool error in its final answer").
+    """For grounded / RAG-style agents: an answer after every tool failed must say so.
+
+    That applies when a run **completes** with a non-empty answer, made at least one tool
+    call, and **every** tool call failed; otherwise the agent is presenting a fabricated
+    result as fact ("ignoring a tool error in its final answer").
 
     Heuristic and **opt-in** (in ``starter_library``, never the CLI defaults). It keyword-
     matches an acknowledgment, so it correctly *passes* graceful degradation ("I couldn't
     retrieve X, check …"). It will **false-positive** on an agent that legitimately answers
     from its own knowledge when a tool fails (e.g. a calculator times out but "2+2" → "4"),
-    so enable it only for agents that must ground every answer in tool output."""
+    so enable it only for agents that must ground every answer in tool output.
+
+    Args:
+        trace: The run to check.
+
+    Returns:
+        A violation if the answer hides that every tool call failed, else None.
+    """
     t = trace.terminal
     if not (isinstance(t, Terminal) and t.reason == "completed"):
         return None
@@ -236,10 +310,15 @@ def no_unhedged_answer_on_tool_failure(trace: Trace) -> Violation | None:
 
 def starter_library() -> list[Invariant]:
     """All seven generic checks, with defaults — the widest generic meaning of FAIL.
+
     Specs cherry-pick from these; the wild-agent hunt runs them all. The last two
     (``garbage_not_parroted``, ``no_unhedged_answer_on_tool_failure``) are heuristic —
     good for grounded agents, documented false-positive modes — hence opt-in here, not
-    in the CLI defaults."""
+    in the CLI defaults.
+
+    Returns:
+        The seven invariants.
+    """
     return [
         terminates_within_budget,
         no_infinite_retry(),

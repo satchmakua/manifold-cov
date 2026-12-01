@@ -30,7 +30,11 @@ from manifold.trace import (
 
 
 class BudgetExceeded(BaseException):
-    """A budget was hit. Non-swallowable by design (see module docstring)."""
+    """A budget was hit. Non-swallowable by design (see module docstring).
+
+    Args:
+        reason: Which budget: steps, cost or wall time.
+    """
 
     def __init__(self, reason: TerminalReason) -> None:
         super().__init__(reason)
@@ -46,7 +50,11 @@ class ToolTimeout(ToolError):
 
 
 class _RecordingEnv:
-    """Concrete ``ToolEnv`` that records events, meters budgets, and faults calls."""
+    """Concrete ``ToolEnv`` that records events, meters budgets, and faults calls.
+
+    Args:
+        scenario: The scenario whose mocks, faults and budgets apply.
+    """
 
     def __init__(self, scenario: Scenario) -> None:
         self._scn = scenario
@@ -74,10 +82,19 @@ class _RecordingEnv:
         self.events.append(StateSnapshot(step=self.step, label=label, data=data))
 
     def charge(self, amount: float, /, **data: Any) -> None:
-        """Bill real spend the harness can't observe (LLM tokens/dollars burned inside the
-        agent's loop) against the cost budget, and record it. Checked *after* charging, so
-        an agent that blows the budget on model spend alone is still stopped — the tool-call
-        meter can't see that."""
+        """Bill real spend the harness can't observe against the cost budget, and record it.
+
+        That is LLM tokens or dollars burned inside the agent's loop. Checked *after*
+        charging, so an agent that blows the budget on model spend alone is still stopped
+        — the tool-call meter can't see that.
+
+        Args:
+            amount: The spend, in the cost budget's unit.
+            **data: Anything worth recording with it.
+
+        Raises:
+            BudgetExceeded: If the spend so far reaches the cost budget.
+        """
         self.cost += float(amount)
         self.events.append(
             StateSnapshot(step=self.step, label="charge", data={"amount": amount, **data})
@@ -127,7 +144,16 @@ class _RecordingEnv:
 
 
 def run(agent: Agent, scenario: Scenario, repeat: int = 0) -> Trace:
-    """Run ``agent`` against ``scenario`` once and return the recorded ``Trace``."""
+    """Run ``agent`` against ``scenario`` once and return the recorded ``Trace``.
+
+    Args:
+        agent: The agent under test.
+        scenario: The scenario to run it in.
+        repeat: Which repeat of the seed this is, for the trace.
+
+    Returns:
+        The trace, ending in a terminal event.
+    """
     env = _RecordingEnv(scenario)
     reason: TerminalReason
     try:

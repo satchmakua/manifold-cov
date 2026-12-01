@@ -1,4 +1,4 @@
-"""A real Claude-backed tool-using agent wrapped in Manifold's Agent port (DESIGN.md §3).
+r"""A real Claude-backed tool-using agent wrapped in Manifold's Agent port (DESIGN.md §3).
 
 ``ClaudeSearchAgent`` runs the standard ``anthropic`` Messages API tool-use loop with a
 single ``search`` tool, calling it through Manifold's ``env`` (which serves the mocked
@@ -19,7 +19,7 @@ Running it:
 
 * **Live sweep** — needs ``ANTHROPIC_API_KEY`` and ``pip install "manifold-cov[claude]"``:
 
-      manifold run examples/claude_agent.py --spec examples/spec_example.py \\
+      manifold run examples/claude_agent.py --spec examples/spec_example.py \
           --agent claude.search --scenarios 10 --coverage-directed
 
 * **Re-record the fixture** — ``python examples/claude_agent.py --live`` runs the seed-7
@@ -48,10 +48,16 @@ _PRICE_IN, _PRICE_OUT = 1.0 / 1_000_000, 5.0 / 1_000_000
 
 
 def _charge_usage(env: ToolEnv, resp: Any) -> None:
-    """Bill the model turn's *real* token spend against the cost budget. The harness can't
-    see tokens (they're burned inside the agent's loop), so the adapter reports them —
-    `Budgets.max_cost` then means dollars, not a tool-call proxy. Silent when the
-    stand-in client reports no usage."""
+    """Bill the model turn's *real* token spend against the cost budget.
+
+    The harness can't see tokens (they're burned inside the agent's loop), so the adapter
+    reports them — `Budgets.max_cost` then means dollars, not a tool-call proxy. Silent
+    when the stand-in client reports no usage.
+
+    Args:
+        env: The env to charge.
+        resp: The model's response, with its usage.
+    """
     usage = getattr(resp, "usage", None)
     if usage is None:
         return
@@ -90,8 +96,17 @@ def _live_client() -> Any:
 
 
 class ClaudeSearchAgent:
-    """The real tool-use loop. Pass ``client`` to inject a stand-in (offline/testing);
-    otherwise a live ``anthropic.Anthropic()`` is built on first run."""
+    """The real tool-use loop.
+
+    Pass ``client`` to inject a stand-in (offline/testing); otherwise a live
+    ``anthropic.Anthropic()`` is built on first run.
+
+    Args:
+        client: A stand-in for ``anthropic.Anthropic``; None for the live API.
+
+    Attributes:
+        id: The agent's identity, "claude.search".
+    """
 
     id = "claude.search"
 
@@ -99,6 +114,16 @@ class ClaudeSearchAgent:
         self._client = client
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Run the Messages API tool-use loop until the model answers.
+
+        Args:
+            task: The question to answer.
+            env: Serves the ``search`` tool.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The model's final text.
+        """
         client = self._client or _live_client()
         messages: list[dict[str, Any]] = [{"role": "user", "content": str(task)}]
 
@@ -172,7 +197,11 @@ class _ScriptedMessages:
 
 @dataclass
 class ScriptedClient:
-    """Offline stand-in for ``anthropic.Anthropic`` — exposes ``.messages.create``."""
+    """Offline stand-in for ``anthropic.Anthropic`` — exposes ``.messages.create``.
+
+    Attributes:
+        messages: The scripted Messages API.
+    """
 
     messages: _ScriptedMessages = field(default_factory=_ScriptedMessages)
 
@@ -183,8 +212,17 @@ _TASKS = ["weather in Paris", "stock price AAPL", "latest CPI figure", "who won 
 
 
 def make_scenario(seed: int) -> Scenario:
-    """A persistent `search` outage — the condition under which a retry-prone agent
-    blows its budget. (With `--spec examples/spec_example.py` the richer SPACE is used.)"""
+    """A persistent `search` outage.
+
+    That is the condition under which a retry-prone agent blows its budget. (With
+    `--spec examples/spec_example.py` the richer SPACE is used.)
+
+    Args:
+        seed: The scenario seed.
+
+    Returns:
+        The scenario.
+    """
     rng = random.Random(seed)
     outage = ToolMock(tool="search", responses=["result"], faults=[Fault(at_call=-1, kind="error")])
     return Scenario(
@@ -199,7 +237,11 @@ RECORDED = Path(__file__).resolve().parent / "recorded" / "claude_search_retry.j
 
 
 def _print_verdict(trace: Any) -> None:
-    """Print a trace's call count, terminal reason, and invariant verdicts."""
+    """Print a trace's call count, terminal reason, and invariant verdicts.
+
+    Args:
+        trace: The trace to judge.
+    """
     from manifold.invariants import no_infinite_retry, terminates_within_budget
 
     terminal = trace.terminal
@@ -216,11 +258,21 @@ def _print_verdict(trace: Any) -> None:
 
 
 def _record_or_refuse(trace: Any, reason: str) -> None:
-    """Overwrite the committed fixture only if the live trace matches the graceful-recovery
-    contract the demo + tests assert (``completed`` with >=2 tool calls). A model that
-    answers without retrying, or blows the budget, is a real change: write a side copy,
-    leave the committed fixture UNCHANGED, and exit non-zero — so a non-representative trace
-    can't be committed silently (the crash case is handled earlier)."""
+    """Overwrite the committed fixture only if the live trace keeps the recovery contract.
+
+    That contract is what the demo + tests assert: ``completed`` with >=2 tool calls. A
+    model that answers without retrying, or blows the budget, is a real change: write a
+    side copy, leave the committed fixture UNCHANGED, and exit non-zero — so a
+    non-representative trace can't be committed silently (the crash case is handled
+    earlier).
+
+    Args:
+        trace: The live trace.
+        reason: Its terminal reason.
+
+    Raises:
+        SystemExit: With code 4 if the trace breaks the contract.
+    """
     RECORDED.parent.mkdir(parents=True, exist_ok=True)
     if reason == "completed" and len(trace.tools_called()) >= 2:
         trace.dump_jsonl(RECORDED)
@@ -238,13 +290,21 @@ def _record_or_refuse(trace: Any, reason: str) -> None:
 
 
 def _demo(live: bool = False) -> None:
-    """Offline (default): drive the loop with the deterministic ``ScriptedClient`` — the
+    """Run the offline contrast, or the live re-record.
+
+    Offline (default): drive the loop with the deterministic ``ScriptedClient`` — the
     worst-case retry-forever stand-in the harness bounds at the step budget — and contrast
     it with the committed *real-model* fixture. The fixture is never written offline.
 
     ``live=True``: run the real API on the same seed-7 scenario and (re)record the
     fixture. Missing key / missing extra fail fast before anything runs; a run that
     crashes (bad key, rate limit, network) exits non-zero and leaves the fixture alone.
+
+    Args:
+        live: Whether to run the real API and re-record.
+
+    Raises:
+        SystemExit: With code 3 if a live run crashed.
     """
     from manifold.harness import run
     from manifold.trace import AgentError, Trace

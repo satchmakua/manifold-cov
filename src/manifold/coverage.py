@@ -19,12 +19,26 @@ from manifold.trace import Trace
 
 
 class CoverageDB(BaseModel):
+    """Which coverage bins were hit, and how often.
+
+    Attributes:
+        hits: Hit counts by group, then by bin.
+        totals: The declared bins of each group: the denominator.
+    """
     hits: dict[str, dict[str, int]] = Field(default_factory=dict)  # group -> bin -> count
     totals: dict[str, list[str]] = Field(default_factory=dict)  # group -> declared bin names
 
     def merge(self, other: CoverageDB) -> CoverageDB:
         # Preserve declaration order (self's groups first, then other's new ones) so the
         # report is stable run-to-run — a plain set union here would shuffle the groups.
+        """Combine two databases' hits, keeping the groups in declaration order.
+
+        Args:
+            other: The database to add.
+
+        Returns:
+            A new database with both's hits.
+        """
         totals: dict[str, list[str]] = {}
         for src in (self, other):
             for g, bins in src.totals.items():
@@ -38,12 +52,28 @@ class CoverageDB(BaseModel):
         return CoverageDB(hits=hits, totals=totals)
 
     def hit_total(self, group: str) -> tuple[int, int]:
+        """Count a group's bins hit at least once, and its bins in all.
+
+        Args:
+            group: The group's name.
+
+        Returns:
+            The bins hit and the bins declared.
+        """
         bins = self.totals.get(group, [])
         got = self.hits.get(group, {})
         hit = sum(1 for b in bins if got.get(b, 0) > 0)
         return hit, len(bins)
 
     def pct(self, group: str | None = None) -> float:
+        """The coverage, as a percentage.
+
+        Args:
+            group: One group to measure; None for every group pooled.
+
+        Returns:
+            The share of bins hit, 0.0 when there are none.
+        """
         if group is not None:
             hit, total = self.hit_total(group)
             return 100.0 * hit / total if total else 0.0
@@ -55,6 +85,11 @@ class CoverageDB(BaseModel):
         return 100.0 * hit / total if total else 0.0
 
     def holes(self) -> list[tuple[str, str]]:
+        """List every declared bin never hit.
+
+        Returns:
+            The holes, as (group, bin), in declaration order.
+        """
         out: list[tuple[str, str]] = []
         for g, bins in self.totals.items():
             got = self.hits.get(g, {})
@@ -68,9 +103,17 @@ def _bins_hit(cp: Coverpoint, trace: Trace) -> list[str]:
 
 
 def empty_db(model: CoverageModel) -> CoverageDB:
-    """A zero-hit DB carrying the model's declared bins as the denominator — minus any
-    bins marked ``ignore`` (structurally unreachable / illegal, à la UVM ignore_bins), so
-    the metric never counts a coverpoint you can't actually hit (H4)."""
+    """A zero-hit DB carrying the model's declared bins as the denominator.
+
+    Bins marked ``ignore`` (structurally unreachable / illegal, à la UVM ignore_bins)
+    are left out, so the metric never counts a coverpoint you can't actually hit (H4).
+
+    Args:
+        model: The coverage model.
+
+    Returns:
+        The empty database.
+    """
     totals: dict[str, list[str]] = {}
     for cp in model.coverpoints:
         totals[cp.name] = [b.name for b in cp.bins if b.name not in cp.ignore]
@@ -85,9 +128,18 @@ def empty_db(model: CoverageModel) -> CoverageDB:
 
 
 def project_bins(model: CoverageModel, scenario: Scenario) -> set[tuple[str, str]]:
-    """The (group, bin) coverage a scenario's *inputs* can reach — from each coverpoint's
-    optional ``project`` hook, no agent run needed. This is what coverage-directed
-    selection scores candidates against (ADR-0004, H1)."""
+    """The (group, bin) coverage a scenario's *inputs* can reach.
+
+    It comes from each coverpoint's optional ``project`` hook, no agent run needed.
+    This is what coverage-directed selection scores candidates against (ADR-0004, H1).
+
+    Args:
+        model: The coverage model.
+        scenario: The candidate scenario.
+
+    Returns:
+        The reachable (group, bin) pairs.
+    """
     reachable: set[tuple[str, str]] = set()
     for cp in model.coverpoints:
         if cp.project is not None:
@@ -102,6 +154,15 @@ def project_bins(model: CoverageModel, scenario: Scenario) -> set[tuple[str, str
 
 
 def evaluate(trace: Trace, model: CoverageModel) -> CoverageDB:
+    """Measure the coverage one trace reached.
+
+    Args:
+        trace: The run to measure.
+        model: The coverage model.
+
+    Returns:
+        The run's coverage.
+    """
     db = empty_db(model)
 
     for cp in model.coverpoints:

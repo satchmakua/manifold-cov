@@ -60,7 +60,14 @@ _MAX_CHARS = 300
 
 
 def search(query: str) -> str:
-    """Really grep the corpus for ``query``; return real matching lines."""
+    """Really grep the corpus for ``query``; return real matching lines.
+
+    Args:
+        query: The text to look for.
+
+    Returns:
+        The first matching lines, each as ``document:line: text``, or "no results".
+    """
     hits: list[str] = []
     for path in sorted(CORPUS.glob("*.md")):  # sorted: real, and deterministic
         for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -72,7 +79,14 @@ def search(query: str) -> str:
 
 
 def fetch(path: str) -> str:
-    """Really read a corpus document; return its real opening text."""
+    """Really read a corpus document; return its real opening text.
+
+    Args:
+        path: The document's name in the corpus.
+
+    Returns:
+        Its opening text.
+    """
     target = CORPUS / Path(path).name  # basename only: no traversal out of the corpus
     if not target.exists() or target.suffix != ".md":
         return f"error: no such document {path!r}"
@@ -101,7 +115,11 @@ _RECORD_CALLS: dict[str, list[dict[str, Any]]] = {
 
 
 def corpus_digest() -> str:
-    """Digest of the corpus the cassette was recorded against."""
+    """Digest of the corpus the cassette was recorded against.
+
+    Returns:
+        The digest.
+    """
     return digest(*(p.read_text(encoding="utf-8") for p in sorted(CORPUS.glob("*.md"))))
 
 
@@ -118,12 +136,28 @@ def _load_cassette() -> Cassette:
 
 
 class CorpusAgent:
-    """Searches the corpus, then fetches the top hit's document. Bounded retry, then
-    degrades gracefully — the same well-behaved shape as `research.pipeline`."""
+    """Searches the corpus, then fetches the top hit's document.
+
+    Bounded retry, then degrades gracefully — the same well-behaved shape as
+    `research.pipeline`.
+
+    Attributes:
+        id: The agent's identity.
+    """
 
     id = "real.corpus"
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Search for the task, then fetch the first hit's document, retrying each twice.
+
+        Args:
+            task: The query.
+            env: Serves ``search`` and ``fetch``.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The answer, or a message saying which tool could not be reached.
+        """
         hits = None
         for _ in range(2):
             try:
@@ -183,8 +217,13 @@ INVARIANTS = starter_library()
 
 
 def _record(recorded_at: str) -> None:
-    """Run the real tools and (re)write the cassette. `recorded_at` is passed in, never
-    read from the clock inside the library (ADR-0002)."""
+    """Run the real tools and (re)write the cassette.
+
+    `recorded_at` is passed in, never read from the clock inside the library (ADR-0002).
+
+    Args:
+        recorded_at: When the recording is made.
+    """
     cassette = record(
         REAL_TOOLS, _RECORD_CALLS, recorded_at=recorded_at, source_digest=corpus_digest()
     )

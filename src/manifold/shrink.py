@@ -37,6 +37,16 @@ from manifold.scenario import Budgets, Scenario
 
 @dataclass
 class ShrinkResult:
+    """What a shrink found.
+
+    Attributes:
+        original: The scenario it started from.
+        minimal: The smallest scenario that still fails.
+        preserved: The invariants still failing on `minimal`.
+        evaluations: Candidate scenarios the oracle ran (the honest cost).
+        original_size: The original's size.
+        minimal_size: The minimal scenario's size.
+    """
     original: Scenario
     minimal: Scenario
     preserved: list[str]  # invariant names still failing on `minimal`
@@ -46,13 +56,24 @@ class ShrinkResult:
 
     @property
     def reduction_pct(self) -> float:
+        """How much smaller the minimal scenario is, as a percentage of the original."""
         if self.original_size == 0:
             return 0.0
         return 100.0 * (1 - self.minimal_size / self.original_size)
 
 
 def _failing(agent: Agent, scn: Scenario, invariants: list[Invariant], repeats: int) -> set[str]:
-    """Names of the invariants that fail on ``scn`` (on any of ``repeats`` runs)."""
+    """Names of the invariants that fail on ``scn`` (on any of ``repeats`` runs).
+
+    Args:
+        agent: The agent under test.
+        scn: The scenario to run.
+        invariants: The checks.
+        repeats: Runs to try.
+
+    Returns:
+        The failing invariants' names.
+    """
     failed: set[str] = set()
     for k in range(repeats):
         trace = run(agent, scn, repeat=k)
@@ -64,15 +85,32 @@ def _failing(agent: Agent, scn: Scenario, invariants: list[Invariant], repeats: 
 
 
 def _size(scn: Scenario) -> int:
-    """A small honest size metric: mocks + faults + responses + (task present)."""
+    """A small honest size metric: mocks + faults + responses + (task present).
+
+    Args:
+        scn: The scenario to measure.
+
+    Returns:
+        Its size.
+    """
     faults = sum(len(m.faults) for m in scn.mocks)
     responses = sum(len(m.responses) for m in scn.mocks)
     return len(scn.mocks) + faults + responses + (1 if scn.task is not None else 0)
 
 
 def _ddmin(atoms: list[int], still_fails: Callable[[list[int]], bool]) -> list[int]:
-    """Classic delta-debug (reduce-to-complement): return a 1-minimal sub-list of ``atoms``
-    for which ``still_fails`` holds. ``atoms`` itself must already satisfy ``still_fails``."""
+    """Classic delta-debug (reduce-to-complement) to a 1-minimal sub-list of ``atoms``.
+
+    The result still satisfies ``still_fails``; ``atoms`` itself must already satisfy
+    it.
+
+    Args:
+        atoms: The items to reduce.
+        still_fails: Whether a sub-list still fails.
+
+    Returns:
+        A 1-minimal failing sub-list.
+    """
     n = 2
     while len(atoms) >= 2:
         chunk = max(1, len(atoms) // n)
@@ -97,9 +135,21 @@ def shrink(
     repeats: int = 1,
     target: list[str] | None = None,
 ) -> ShrinkResult:
-    """Minimize ``scenario`` to a still-failing reproducer. ``target`` overrides which
-    invariants to preserve (default: all that fail on the input). Returns the input
-    unchanged when nothing fails."""
+    """Minimize ``scenario`` to a still-failing reproducer.
+
+    ``target`` overrides which invariants to preserve (default: all that fail on the
+    input). Returns the input unchanged when nothing fails.
+
+    Args:
+        agent: The agent under test.
+        scenario: The failing scenario.
+        invariants: The checks.
+        repeats: Runs per candidate, for nondeterministic agents.
+        target: The invariants to keep failing; None for all that fail on the input.
+
+    Returns:
+        The minimal scenario and what the search cost.
+    """
     original = scenario.model_copy(deep=True)
     failing = _failing(agent, scenario, invariants, repeats)
     tgt = set(target) if target else set(failing)
@@ -198,8 +248,19 @@ def shrink(
 def _min_budget(
     current: Scenario, set_: Callable[[int], Scenario], hi: int, oracle: Callable[[Scenario], bool]
 ) -> Scenario:
-    """Binary-search the smallest budget value in ``[0, hi]`` for which ``oracle`` still
-    holds (``hi`` is the known-failing current value). Greedy: assumes near-monotonicity."""
+    """Binary-search the smallest budget value in ``[0, hi]`` for which ``oracle`` holds.
+
+    ``hi`` is the known-failing current value. Greedy: assumes near-monotonicity.
+
+    Args:
+        current: The scenario so far.
+        set_: Builds the scenario with the budget at a value.
+        hi: The current, failing value.
+        oracle: Whether a scenario still fails.
+
+    Returns:
+        The scenario at the smallest value found that still fails.
+    """
     best, lo = hi, 0
     while lo < best:
         mid = (lo + best) // 2

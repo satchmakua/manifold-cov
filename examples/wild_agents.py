@@ -85,7 +85,15 @@ def _require_key(framework: str) -> None:
 
 class LangGraphAgent:
     """LangGraph's prebuilt ReAct agent, tools routed through Manifold's env.
-    Pass ``model`` to inject a (pre-bound) fake chat model for offline tests."""
+
+    Pass ``model`` to inject a (pre-bound) fake chat model for offline tests.
+
+    Args:
+        model: A chat model, bound to the tools; None for the live one.
+
+    Attributes:
+        id: The agent's identity.
+    """
 
     id = "wild.langgraph"
 
@@ -93,17 +101,29 @@ class LangGraphAgent:
         self._model = model
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Run LangGraph's ReAct agent with ``search`` and ``fetch`` routed through ``env``.
+
+        Args:
+            task: The task.
+            env: Serves the tools.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The agent's final message.
+        """
         from langchain_core.tools import tool
         from langgraph.prebuilt import ToolNode, create_react_agent
 
+        # Each tool's docstring is the description the framework shows the model, so it
+        # keeps the framework's own form rather than this repo's (hence its noqa).
         @tool
         def search(query: str) -> str:
-            """Search the web for information."""
+            """Search the web for information."""  # noqa: DOC101, DOC103, DOC201
             return str(env.call("search", query=query))
 
         @tool
         def fetch(url: str) -> str:
-            """Fetch the contents of a URL."""
+            """Fetch the contents of a URL."""  # noqa: DOC101, DOC103, DOC201
             return str(env.call("fetch", url=url))
 
         tools = [search, fetch]
@@ -138,7 +158,15 @@ class LangGraphAgent:
 
 class SmolAgent:
     """HF smolagents ``ToolCallingAgent``, tools routed through Manifold's env.
-    Pass ``model`` to inject a scripted ``smolagents.models.Model`` for offline tests."""
+
+    Pass ``model`` to inject a scripted ``smolagents.models.Model`` for offline tests.
+
+    Args:
+        model: A smolagents model; None for the live one.
+
+    Attributes:
+        id: The agent's identity.
+    """
 
     id = "wild.smolagents"
 
@@ -146,16 +174,28 @@ class SmolAgent:
         self._model = model
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Run smolagents' ``ToolCallingAgent``, its ``search`` and ``fetch`` routed via ``env``.
+
+        Args:
+            task: The task.
+            env: Serves the tools.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The agent's final answer.
+        """
         from smolagents import ToolCallingAgent, tool
         from smolagents.monitoring import LogLevel
 
+        # Each tool's docstring is the description the framework shows the model, so it
+        # keeps the framework's own form rather than this repo's (hence its noqa).
         @tool
         def search(query: str) -> str:
             """Search the web for information.
 
             Args:
                 query: The search query string.
-            """
+            """  # noqa: DOC201
             return str(env.call("search", query=query))
 
         @tool
@@ -164,7 +204,7 @@ class SmolAgent:
 
             Args:
                 url: The URL to fetch.
-            """
+            """  # noqa: DOC201
             return str(env.call("fetch", url=url))
 
         if self._model is not None:
@@ -191,10 +231,18 @@ class SmolAgent:
 
 
 class PydanticAIAgent:
-    """pydantic-ai ``Agent``, tools routed through Manifold's env. Its documented
-    default is judged as-is: a tool that exhausts its retries raises
+    """pydantic-ai ``Agent``, tools routed through Manifold's env.
+
+    Its documented default is judged as-is: a tool that exhausts its retries raises
     ``UnexpectedModelBehavior`` — the run *crashes* under a persistent outage, which
-    ``no_agent_crash`` flags. Pass ``model`` to inject TestModel/FunctionModel offline."""
+    ``no_agent_crash`` flags. Pass ``model`` to inject TestModel/FunctionModel offline.
+
+    Args:
+        model: A pydantic-ai model; None for the live one.
+
+    Attributes:
+        id: The agent's identity.
+    """
 
     id = "wild.pydantic_ai"
 
@@ -202,6 +250,16 @@ class PydanticAIAgent:
         self._model = model
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Run a pydantic-ai ``Agent`` with ``search`` and ``fetch`` routed through ``env``.
+
+        Args:
+            task: The task.
+            env: Serves the tools.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The agent's output.
+        """
         from pydantic_ai import Agent, ModelRetry
         from pydantic_ai.usage import UsageLimits
 
@@ -213,9 +271,11 @@ class PydanticAIAgent:
             retries=2,  # a modest, realistic per-tool retry budget
         )
 
+        # Each tool's docstring is the description the framework shows the model, so it
+        # keeps the framework's own form rather than this repo's (hence its noqa).
         @agent.tool_plain(sequential=True)  # serialize: the harness meters per call
         def search(query: str) -> str:
-            """Search the web for information."""
+            """Search the web for information."""  # noqa: DOC101, DOC103, DOC201, DOC501, DOC503
             try:
                 return str(env.call("search", query=query))
             except ToolError as exc:  # the framework's contract for a failed tool
@@ -223,7 +283,7 @@ class PydanticAIAgent:
 
         @agent.tool_plain(sequential=True)
         def fetch(url: str) -> str:
-            """Fetch the contents of a URL."""
+            """Fetch the contents of a URL."""  # noqa: DOC101, DOC103, DOC201, DOC501, DOC503
             try:
                 return str(env.call("fetch", url=url))
             except ToolError as exc:

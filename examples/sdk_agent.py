@@ -99,7 +99,14 @@ class _AbortBox:
 
 @dataclass
 class _ToolBridge:
-    """One Manifold-backed tool: its SDK-facing schema + a sync call into ``env``."""
+    """One Manifold-backed tool: its SDK-facing schema + a sync call into ``env``.
+
+    Attributes:
+        name: The tool's name.
+        description: What the SDK shows the model.
+        schema: The tool's input schema.
+        call: Calls the tool through ``env`` and shapes the result.
+    """
 
     name: str
     description: str
@@ -115,6 +122,15 @@ def _bridge_call(
     ``ToolError`` -> a catchable ``is_error`` result (the agent may retry). Anything else,
     crucially ``BudgetExceeded`` (a ``BaseException`` the SDK would swallow), is stashed on
     ``abort`` and returned as an error result so the CLI unblocks; the driver re-raises it.
+
+    Args:
+        env: The env that serves the tool.
+        name: The tool's name.
+        args: The call's arguments.
+        abort: Where a non-``ToolError`` is stashed.
+
+    Returns:
+        The MCP tool result.
     """
     try:
         value = env.call(name, **args)
@@ -137,6 +153,14 @@ class SdkAgent:
     verifies *their* SDK agent by describing it here — the tool *implementations* are
     swapped for Manifold's env, everything else is the agent's own. Pass ``driver`` to
     inject a stand-in for offline tests; the default drives the real SDK.
+
+    Args:
+        agent_id: The agent's identity.
+        tools: The wrapped agent's tools: name, description and input schema; None for a
+            single ``search`` tool.
+        system_prompt: The wrapped agent's system prompt.
+        model: The model the SDK runs.
+        driver: Runs the SDK; None for the real one.
     """
 
     def __init__(
@@ -155,6 +179,20 @@ class SdkAgent:
         self._driver = driver
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Run the SDK agent with its tools bridged to ``env``.
+
+        Args:
+            task: The task.
+            env: Serves the tools.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The agent's final text.
+
+        Raises:
+            BudgetExceeded: Re-raised here, outside the SDK, when a tool call hit a budget
+                (or whatever else a tool handler stashed).
+        """  # noqa: DOC503
         abort = _AbortBox()
         bridges = [
             _ToolBridge(
@@ -178,8 +216,24 @@ class SdkAgent:
 def _live_driver(
     prompt: str, bridges: list[_ToolBridge], model: str, system_prompt: str, abort: _AbortBox
 ) -> str:
-    """Run the wrapped agent on the real SDK (bundled ``claude`` CLI). Fails fast, before
-    anything runs, if the key or the package is missing."""
+    """Run the wrapped agent on the real SDK (bundled ``claude`` CLI).
+
+    Fails fast, before anything runs, if the key or the package is missing.
+
+    Args:
+        prompt: The task.
+        bridges: The tools.
+        model: The model to run.
+        system_prompt: The system prompt.
+        abort: Where a tool handler stashes a budget hit; checked between messages.
+
+    Returns:
+        The agent's final text.
+
+    Raises:
+        RuntimeError: If ``ANTHROPIC_API_KEY`` or ``claude-agent-sdk`` is missing, or the
+            SDK run reports an error.
+    """
     if not os.environ.get("ANTHROPIC_API_KEY"):
         raise RuntimeError(
             "SdkAgent needs ANTHROPIC_API_KEY and `pip install \"manifold-cov[sdk]\"` to run "
@@ -269,7 +323,15 @@ _TASKS = ["weather in Paris", "stock price AAPL", "latest CPI figure", "who won 
 
 def make_scenario(seed: int) -> Scenario:
     """A persistent `search` outage — the stress condition for a retry-prone agent.
-    (With a `--spec`/the module's SPACE, the richer generated space is used instead.)"""
+
+    (With a `--spec`/the module's SPACE, the richer generated space is used instead.)
+
+    Args:
+        seed: The scenario seed.
+
+    Returns:
+        The scenario.
+    """
     rng = random.Random(seed)
     outage = ToolMock(tool="search", responses=["result"], faults=[Fault(at_call=-1, kind="error")])
     return Scenario(
@@ -331,12 +393,22 @@ RECORDED = Path(__file__).resolve().parent / "recorded" / "sdk_search.jsonl"
 
 
 def _record_or_refuse(trace: Trace, reason: str) -> None:
-    """Overwrite the committed fixture only if the live trace matches the graceful-recovery
-    contract the demo + tests assert (``completed`` with >=2 tool calls). If the model
-    behaved differently — answered without searching, or blew the budget — that is a real
-    change: write a side copy for inspection, leave the committed fixture UNCHANGED, and
-    exit non-zero so a non-representative trace can't be committed silently (the crash case
-    is handled earlier). This closes the 'green-looking degenerate re-record' footgun."""
+    """Overwrite the committed fixture only if the live trace keeps the recovery contract.
+
+    That contract is what the demo + tests assert: ``completed`` with >=2 tool calls. If
+    the model behaved differently — answered without searching, or blew the budget — that
+    is a real change: write a side copy for inspection, leave the committed fixture
+    UNCHANGED, and exit non-zero so a non-representative trace can't be committed silently
+    (the crash case is handled earlier). This closes the 'green-looking degenerate
+    re-record' footgun.
+
+    Args:
+        trace: The live trace.
+        reason: Its terminal reason.
+
+    Raises:
+        SystemExit: With code 4 if the trace breaks the contract.
+    """
     RECORDED.parent.mkdir(parents=True, exist_ok=True)
     if reason == "completed" and len(trace.tools_called()) >= 2:
         trace.dump_jsonl(RECORDED)
@@ -367,9 +439,18 @@ def _print_verdict(trace: Trace) -> None:
 
 
 def _demo(live: bool = False) -> None:
-    """Offline: drive the scripted worst case and contrast it with the committed real-SDK
+    """Run the offline contrast, or the live re-record.
+
+    Offline: drive the scripted worst case and contrast it with the committed real-SDK
     fixture (never writing it). ``live=True``: run the real SDK and re-record the fixture,
-    guarded so a crashed run can't clobber it."""
+    guarded so a crashed run can't clobber it.
+
+    Args:
+        live: Whether to run the real SDK and re-record.
+
+    Raises:
+        SystemExit: With code 3 if a live run crashed.
+    """
     from manifold.harness import run
     from manifold.trace import AgentError
 

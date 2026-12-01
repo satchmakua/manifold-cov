@@ -43,9 +43,17 @@ _MAX_CALLS = len(TOOLS) * 2  # the pipeline agent's call ceiling (one retry per 
 
 
 def _terminal_projection(scn: Scenario) -> set[str]:
-    """Predict, from a scenario's budgets + faults alone, which terminal reasons it can
-    reach — so the directed selector steers toward budget/latency behaviors. Approximate
-    by design (it's input-derived, not a run), but enough to guide generation."""
+    """Predict, from a scenario's budgets + faults alone, which terminal reasons it can reach.
+
+    So the directed selector steers toward budget/latency behaviors. Approximate by design
+    (it's input-derived, not a run), but enough to guide generation.
+
+    Args:
+        scn: The candidate scenario.
+
+    Returns:
+        The terminal reasons it can reach.
+    """
     b = scn.budgets
     kinds = {f.kind for m in scn.mocks for f in m.faults}
     retry_faults = bool(kinds & {"error", "timeout"})  # these cause retries -> more calls
@@ -60,8 +68,17 @@ def _terminal_projection(scn: Scenario) -> set[str]:
 
 
 def _ncalls_projection(scn: Scenario) -> set[str]:
-    """Predict reachable tool-call-count bins from inputs. A persistent latency fault on
-    the first tool + a tight wall budget ends the run after a single call (bin '1')."""
+    """Predict reachable tool-call-count bins from inputs.
+
+    A persistent latency fault on the first tool + a tight wall budget ends the run after a
+    single call (bin '1').
+
+    Args:
+        scn: The candidate scenario.
+
+    Returns:
+        The bins it can reach.
+    """
     b = scn.budgets
     kinds = {f.kind for m in scn.mocks for f in m.faults}
     first = scn.mocks[0] if scn.mocks else None
@@ -78,11 +95,26 @@ def _ncalls_projection(scn: Scenario) -> set[str]:
 
 class ResearchAgent:
     """Robust pipeline: try each tool (bounded retry), then move on if it stays down.
-    Reaches every tool, so every injected fault lands in the trace — good coverage."""
+
+    Reaches every tool, so every injected fault lands in the trace — good coverage.
+
+    Attributes:
+        id: The agent's identity.
+    """
 
     id = "research.pipeline"
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Ask every tool in turn, trying each twice before moving on.
+
+        Args:
+            task: The query.
+            env: Serves the research tools.
+            budget: Not read: the harness enforces it.
+
+        Returns:
+            The answers gathered, by tool.
+        """
         answers: dict[str, Any] = {}
         for tool in TOOLS:
             for _ in range(2):  # bounded retry, then continue to the next tool
@@ -95,12 +127,27 @@ class ResearchAgent:
 
 
 class StubbornAgent:
-    """PLANTED BUG: retries the *first* failing tool forever instead of moving on —
-    Manifold flags `no_infinite_retry` + a budget terminal."""
+    """PLANTED BUG: retries the *first* failing tool forever instead of moving on.
+
+    Manifold flags `no_infinite_retry` + a budget terminal.
+
+    Attributes:
+        id: The agent's identity.
+    """
 
     id = "research.stubborn"
 
     def run(self, task: Any, env: ToolEnv, budget: Budgets) -> Any:
+        """Ask every tool in turn, retrying a failing one until it answers.
+
+        Args:
+            task: The query.
+            env: Serves the research tools.
+            budget: Not read: the harness stops the loop.
+
+        Returns:
+            The answers gathered, by tool, if every tool answers in the end.
+        """
         answers: dict[str, Any] = {}
         for tool in TOOLS:
             while True:
