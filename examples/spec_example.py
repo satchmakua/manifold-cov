@@ -29,9 +29,17 @@ from manifold.trace import ToolCall, ToolResult, Trace
 
 def _search_fsm_symbols(t: Trace) -> list[str]:
     """Reduce the trace to an FSM symbol sequence over `search` call outcomes.
+
     The high-value edges this exposes: `search:err -> search:err` (the retry-forever
     signature) and `search:err -> search:ok` (recovery — which our M0 scenarios never
-    exercise, so it shows up as a coverage hole)."""
+    exercise, so it shows up as a coverage hole).
+
+    Args:
+        t: The trace.
+
+    Returns:
+        One symbol per ``search`` result: ``search:ok`` or ``search:err``.
+    """
     syms = ["START"]
     pending = False
     for e in t.events:

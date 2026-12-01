@@ -10,6 +10,7 @@ install:                      ## editable install with dev extras
 
 check:                        ## the gate that runs every build loop
 	ruff check .
+	pydoclint src examples
 	mypy
 	pytest -q
 

@@ -33,7 +33,12 @@ from typing import Any
 
 @dataclass(frozen=True)
 class Take:
-    """One recorded real call: the arguments, and what the real tool actually returned."""
+    """One recorded real call: the arguments, and what the real tool actually returned.
+
+    Attributes:
+        args: The call's arguments.
+        response: What the tool returned, or its error as a string.
+    """
 
     args: dict[str, Any]
     response: Any
@@ -41,17 +46,36 @@ class Take:
 
 @dataclass
 class Cassette:
-    """Recorded real-tool behavior: ``tool name -> the takes captured for it``."""
+    """Recorded real-tool behavior: ``tool name -> the takes captured for it``.
+
+    Attributes:
+        tools: The takes recorded for each tool.
+        recorded_at: When it was recorded, as the recorder gave it; never read from the
+            clock here.
+        source_digest: What it was recorded against, such as a corpus's digest.
+    """
 
     tools: dict[str, list[Take]] = field(default_factory=dict)
     recorded_at: str = ""  # supplied by the recorder; never read from the clock here
     source_digest: str = ""  # what it was recorded against (e.g. a corpus hash)
 
     def responses(self, tool: str) -> list[Any]:
-        """The real responses recorded for ``tool`` — a ready-made ToolSpec pool."""
+        """The real responses recorded for ``tool`` — a ready-made ToolSpec pool.
+
+        Args:
+            tool: The tool's name.
+
+        Returns:
+            Its recorded responses, in order; empty for a tool not recorded.
+        """
         return [t.response for t in self.tools.get(tool, [])]
 
     def dump(self, path: str | Path) -> None:
+        """Write the cassette as JSON, keys sorted so the file diffs cleanly.
+
+        Args:
+            path: Where to write.
+        """
         payload = {
             "recorded_at": self.recorded_at,
             "source_digest": self.source_digest,
@@ -64,6 +88,14 @@ class Cassette:
 
     @classmethod
     def load(cls, path: str | Path) -> Cassette:
+        """Read a cassette written by `dump`.
+
+        Args:
+            path: The JSON file.
+
+        Returns:
+            The cassette.
+        """
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
         tools = {
             name: [Take(args=t["args"], response=t["response"]) for t in takes]
@@ -77,7 +109,14 @@ class Cassette:
 
 
 def digest(*texts: str) -> str:
-    """A stable 12-hex digest of what a cassette was recorded against."""
+    """A stable 12-hex digest of what a cassette was recorded against.
+
+    Args:
+        *texts: The texts the recording depends on, such as a corpus's documents.
+
+    Returns:
+        The digest.
+    """
     h = hashlib.sha256()
     for t in texts:
         h.update(t.encode("utf-8"))
@@ -97,6 +136,15 @@ def record(
     ``tools`` maps a name to the real callable; ``calls`` maps the same names to the arg
     dicts to record. Exceptions are captured as their string form — a real tool's error is
     part of its real behavior.
+
+    Args:
+        tools: The real tools, by name.
+        calls: The argument dicts to call each tool with, by name.
+        recorded_at: When the recording was made, for the cassette.
+        source_digest: What it was recorded against, for the cassette.
+
+    Returns:
+        The cassette.
     """
     out: dict[str, list[Take]] = {}
     for name, fn in tools.items():
@@ -118,6 +166,14 @@ def drift(cassette: Cassette, tools: dict[str, Callable[..., Any]]) -> list[str]
     non-empty list means the cassette is stale: the tool or its data moved, and any pass
     measured against it is measuring the past. This is the check that makes "are the mocks
     faithful?" an answerable question instead of a hand-wave.
+
+    Args:
+        cassette: The recording to check.
+        tools: The live tools, by name.
+
+    Returns:
+        One line per disagreement: a call whose live answer differs from the recorded one,
+        or a recorded tool with no live tool to check.
     """
     drifts: list[str] = []
     for name, takes in cassette.tools.items():

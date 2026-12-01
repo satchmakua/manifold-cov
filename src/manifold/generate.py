@@ -23,6 +23,13 @@ from manifold.scenario import Budgets, Fault, FaultKind, Scenario, ToolMock
 
 @dataclass(frozen=True)
 class ToolSpec:
+    """A tool the generator can mock, and the faults it may inject into it.
+
+    Attributes:
+        name: The tool's name.
+        responses: The pool a response is drawn from.
+        faults: The fault kinds eligible for this tool.
+    """
     name: str
     responses: list[Any]  # pool a response is drawn from
     faults: list[FaultKind] = field(default_factory=list)  # fault kinds eligible for this tool
@@ -30,6 +37,18 @@ class ToolSpec:
 
 @dataclass
 class ScenarioSpace:
+    """The constrained-random space scenarios are drawn from.
+
+    Attributes:
+        tasks: The tasks to draw from.
+        tools: The tools to mock.
+        fault_rate: The chance a fault-eligible tool gets a fault in a scenario.
+        persistent_prob: Given a fault, the chance it is a persistent outage rather than
+            a single-call blip.
+        budget_choices: The budgets to draw from.
+        constraints: Conditions every drawn scenario must meet.
+        max_resamples: Tries to satisfy the constraints before giving up.
+    """
     tasks: list[Any]
     tools: list[ToolSpec]
     fault_rate: float = 0.3  # P(a fault-eligible tool gets a fault this scenario)
@@ -62,8 +81,17 @@ def _draw(space: ScenarioSpace, rng: random.Random, seed: int) -> Scenario:
 
 def sample(space: ScenarioSpace, seed: int) -> Scenario:
     """Resolve ``space`` to a concrete ``Scenario`` deterministically from ``seed``.
+
     Re-draws (advancing the same RNG) until the constraints hold, so the result stays
-    a pure function of the seed."""
+    a pure function of the seed.
+
+    Args:
+        space: The space to draw from.
+        seed: The seed.
+
+    Returns:
+        The scenario.
+    """
     rng = random.Random(seed)
     scenario = _draw(space, rng, seed)
     for _ in range(space.max_resamples):

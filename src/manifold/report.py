@@ -18,6 +18,14 @@ from manifold.invariants import Violation
 
 
 def coverage_table(db: CoverageDB) -> Table:
+    """Build the console coverage table: each group's hits, a bar, and its holes.
+
+    Args:
+        db: The coverage to show.
+
+    Returns:
+        The table, for rich to print.
+    """
     table = Table(title=f"Coverage — {db.pct():.0f}% overall")
     table.add_column("group")
     table.add_column("hit/total", justify="right")
@@ -75,6 +83,14 @@ def write_html(
     *,
     title: str = "Manifold coverage report",
 ) -> None:
+    """Write a static, self-contained HTML coverage report: the bins as a grid, and failures.
+
+    Args:
+        db: The coverage to show.
+        failures: The violations to list.
+        path: Where to write the HTML.
+        title: The page's title.
+    """
     sections: list[str] = []
     for g in db.totals:
         hit, total = db.hit_total(g)
@@ -129,7 +145,15 @@ def write_curve_svg(
     title: str = "Coverage vs scenarios — directed vs random",
     target: float = 90.0,
 ) -> None:
-    """A self-contained SVG line chart of the two coverage trajectories (no plotting dep)."""
+    """A self-contained SVG line chart of the two coverage trajectories (no plotting dep).
+
+    Args:
+        directed: Coverage % after each scenario, coverage-directed.
+        random_: Coverage % after each scenario, random.
+        path: Where to write the SVG.
+        title: The chart's title.
+        target: The target line to draw, as a coverage %.
+    """
     n = max(len(directed), len(random_), 2)
     lx, rx, ty, by = 64, 736, 48, 344
     pw, ph = rx - lx, by - ty

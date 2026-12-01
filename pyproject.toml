@@ -36,7 +36,7 @@ wild = [  # W3: the wild-framework hunt (three third-party agent adapters)
   "fastapi>=0.115",  # litellm 1.92 imports it undeclared; without it smolagents crashes
   "pydantic-ai-slim[anthropic]>=2.9",
 ]
-dev = ["pytest>=8.3", "ruff>=0.8", "mypy>=1.13"]
+dev = ["pytest>=8.3", "ruff>=0.8", "mypy>=1.13", "pydoclint>=0.12,<0.13"]
 
 [project.scripts]
 manifold = "manifold.cli:app"
@@ -49,7 +49,26 @@ line-length = 100
 src = ["src", "tests", "examples"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "D"]
+# Dunder methods need no docstring of their own; constructors are documented in their
+# class's docstring (Google style).
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+# Docstrings must match the signatures: every argument, return, yield and raised
+# exception documented, types left to the annotations.
+[tool.pydoclint]
+style = "google"
+arg-type-hints-in-docstring = false
+check-return-types = false
+check-yield-types = false
+skip-checking-short-docstrings = false
+exclude = '\.git|\.venv|tests'
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -44,6 +44,11 @@ from manifold.scenario import Scenario
 from manifold.shrink import shrink as shrink_scenario
 from manifold.trace import StateSnapshot, ToolCall, ToolResult, Trace
 
+# A command's docstring is its --help text. Typer cuts that text at a form feed (\f),
+# so each command's Args and Raises sections sit after one, out of --help. A raw
+# string can't hold a form feed (hence `noqa: D301`). In a one-paragraph docstring
+# a blank line before the form feed would show as an empty paragraph, so it sits
+# right under the summary, which Ruff then reads as one with it (hence D205, D415).
 app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
@@ -61,8 +66,10 @@ DEFAULT_INVARIANTS: list[Invariant] = [
 
 
 def _force_utf8() -> None:
-    """Keep the coverage table from crashing with UnicodeEncodeError on a stock Windows
-    (cp1252) console — the rich box-drawing and bar glyphs aren't representable there."""
+    """Keep the coverage table from crashing with UnicodeEncodeError on a Windows console.
+
+    A stock (cp1252) console can't represent rich's box-drawing and bar glyphs.
+    """
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
@@ -110,7 +117,18 @@ def _resolve_agent(mod: object, name: str | None) -> Agent:
 
 
 def _scenario_builder(spec_mod: object | None, agent_mod: object) -> Callable[[int], Scenario]:
-    """Prefer the M2 generator (a SPACE) over the M0 hand-built make_scenario."""
+    """Prefer the M2 generator (a SPACE) over the M0 hand-built make_scenario.
+
+    Args:
+        spec_mod: The spec module, if one was given; searched first.
+        agent_mod: The agent module.
+
+    Returns:
+        Builds a scenario from a seed.
+
+    Raises:
+        typer.Exit: With code 2 if neither module has a SPACE or a make_scenario.
+    """
     for src in (spec_mod, agent_mod):
         space = getattr(src, "SPACE", None)
         if isinstance(space, ScenarioSpace):
@@ -147,7 +165,15 @@ def _inv_name(inv: Invariant) -> str:
 
 def _scenario_summary(scn: Scenario) -> str:
     """A compact one-block rendering of a scenario, for shrink before/after output.
-    Avoids ``[...]`` so it renders literally (rich treats brackets as style markup)."""
+
+    Avoids ``[...]`` so it renders literally (rich treats brackets as style markup).
+
+    Args:
+        scn: The scenario.
+
+    Returns:
+        The rendering.
+    """
     mocks = ", ".join(
         f"{m.tool}={'+'.join(f'{f.kind}@{f.at_call}' for f in m.faults) or 'ok'}"
         for m in scn.mocks
@@ -189,7 +215,24 @@ def run(
         1, "--parallel", "-p", help="Concurrent agent runs (identical results, faster wall-clock)."
     ),
 ) -> None:
-    """Sweep N seeded scenarios, measure coverage, and report holes + flaky seeds + failures."""
+    """Sweep N seeded scenarios, measure coverage, and report holes + flaky seeds + failures.
+    \f
+
+    Args:
+        agent_file: Module exposing AGENTS + SPACE/make_scenario.
+        spec: Module exposing MODEL + INVARIANTS.
+        agent: Agent id (if module has >1).
+        scenarios: Number of seeds to sweep.
+        seed: Base seed.
+        repeats: Runs per seed; >1 surfaces flakiness.
+        coverage_directed: Bias generation toward coverage holes.
+        html: Write a static HTML coverage report.
+        shrink: Minimize the first failure to a minimal reproducer.
+        parallel: Concurrent agent runs (identical results, faster wall-clock).
+
+    Raises:
+        typer.Exit: With code 1 if any invariant failed.
+    """  # noqa: D205, D301, D415
     mod = _load_module(agent_file)
     spec_mod = _load_module(spec) if spec else None
     ag = _resolve_agent(mod, agent)
@@ -269,7 +312,18 @@ def repro(
     spec: str | None = typer.Option(None, "--spec", help="Module exposing INVARIANTS."),
     agent: str | None = typer.Option(None, "--agent", "-a", help="Agent id (if module has >1)."),
 ) -> None:
-    """Re-run one scenario by seed and print its full trace + verdict."""
+    """Re-run one scenario by seed and print its full trace + verdict.
+    \f
+
+    Args:
+        seed: The scenario seed to reproduce.
+        agent_file: Module exposing AGENTS + SPACE/make_scenario.
+        spec: Module exposing INVARIANTS.
+        agent: Agent id (if module has >1).
+
+    Raises:
+        typer.Exit: With code 1 if any invariant failed.
+    """  # noqa: D205, D301, D415
     mod = _load_module(agent_file)
     spec_mod = _load_module(spec) if spec else None
     ag = _resolve_agent(mod, agent)
@@ -302,7 +356,12 @@ def repro(
 def cover(
     spec_file: str = typer.Argument(..., help="Module exposing MODEL (a CoverageModel)."),
 ) -> None:
-    """List a declared coverage model — a sanity check on what you're measuring."""
+    """List a declared coverage model — a sanity check on what you're measuring.
+    \f
+
+    Args:
+        spec_file: Module exposing MODEL (a CoverageModel).
+    """  # noqa: D205, D301, D415
     mod = _load_module(spec_file)
     model = getattr(mod, "MODEL", None)
     if not isinstance(model, CoverageModel):
@@ -346,7 +405,19 @@ def shrink(
         1, "--repeats", "-k", help="Runs per candidate (for nondeterministic agents)."
     ),
 ) -> None:
-    """Delta-debug a failing scenario down to a minimal still-failing reproducer."""
+    """Delta-debug a failing scenario down to a minimal still-failing reproducer.
+    \f
+
+    Args:
+        seed: A failing scenario seed to minimize.
+        agent_file: Module exposing AGENTS + SPACE/make_scenario.
+        spec: Module exposing INVARIANTS.
+        agent: Agent id (if module has >1).
+        repeats: Runs per candidate (for nondeterministic agents).
+
+    Raises:
+        typer.Exit: With code 0 if the seed fails no invariant: nothing to shrink.
+    """  # noqa: D205, D301, D415
     mod = _load_module(agent_file)
     spec_mod = _load_module(spec) if spec else None
     ag = _resolve_agent(mod, agent)
@@ -392,7 +463,21 @@ def curve(
     target: float = typer.Option(90.0, "--target", help="Target as a %% of achievable coverage."),
     svg: str | None = typer.Option(None, "--svg", help="Write the curve as a self-contained SVG."),
 ) -> None:
-    """Coverage-vs-scenarios curve: how fast coverage-directed vs random reach coverage."""
+    """Coverage-vs-scenarios curve: how fast coverage-directed vs random reach coverage.
+    \f
+
+    Args:
+        agent_file: Module exposing AGENTS + SPACE/make_scenario.
+        spec: Module exposing MODEL + INVARIANTS.
+        agent: Agent id (if module has >1).
+        max_scenarios: Sweep length per mode.
+        seed: Base seed.
+        target: Target as a % of achievable coverage.
+        svg: Write the curve as a self-contained SVG.
+
+    Raises:
+        typer.Exit: With code 2 if ``--max-scenarios`` is below 1.
+    """  # noqa: D205, D301, D415
     if max_scenarios < 1:
         console.print("[red]--max-scenarios must be >= 1.[/]")
         raise typer.Exit(2)
